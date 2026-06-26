@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>驾驶体验监测</title>
+<style>
+  :root {
+    --bg: #0a0e14;
+    --surface: #141b22;
+    --surface2: #1c2530;
+    --border: #2a3545;
+    --text: #c8d6e5;
+    --text2: #7a8ba0;
+    --accent: #39c0ed;
+    --green: #00c853;
+    --yellow: #ffc107;
+    --orange: #ff9100;
+    --red: #ff3d3d;
+    --zone-excellent: rgba(0, 200, 83, 0.08);
+    --zone-good: rgba(255, 193, 7, 0.08);
+    --zone-acceptable: rgba(255, 145, 0, 0.08);
+    --zone-rough: rgba(255, 61, 61, 0.12);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none;
+    touch-action: manipulation;
+  }
+  body {
+    display: flex; flex-direction: column;
+    max-width: 480px; margin: 0 auto;
+    height: 100dvh;
+  }
+
+  /* Header */
+  header {
+    padding: 16px 20px 8px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  header h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+  .status-badge {
+    font-size: 12px; font-weight: 600;
+    padding: 4px 12px; border-radius: 20px;
+    background: var(--surface2); color: var(--text2);
+    display: flex; align-items: center; gap: 6px;
+    transition: all 0.3s;
+  }
+  .status-badge.active { background: rgba(57, 192, 237, 0.15); color: var(--accent); }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--text2);
+    transition: background 0.3s;
+  }
+  .status-badge.active .status-dot {
+    background: var(--accent);
+    animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* Comfort Score */
+  .score-section {
+    padding: 4px 20px 12px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .score-ring {
+    position: relative; width: 72px; height: 72px; flex-shrink: 0;
+  }
+  .score-ring svg { transform: rotate(-90deg); }
+  .score-value {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    font-size: 28px; font-weight: 800; letter-spacing: -1px;
+    transition: color 0.5s;
+  }
+  .score-label {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; color: var(--text2); font-weight: 500;
+  }
+  .score-info { flex: 1; min-width: 0; }
+  .score-info .rating {
+    font-size: 15px; font-weight: 600; margin-bottom: 2px; transition: color 0.5s;
+  }
+  .score-info .detail { font-size: 11px; color: var(--text2); line-height: 1.5; }
+
+  /* Stats Cards */
+  .stats-row {
+    display: flex; gap: 8px; padding: 0 20px 10px;
+  }
+  .stat-card {
+    flex: 1; background: var(--surface);
+    border-radius: 12px; padding: 10px 12px;
+    border: 1px solid var(--border);
+  }
+  .stat-card .label { font-size: 10px; color: var(--text2); margin-bottom: 4px; }
+  .stat-card .value { font-size: 20px; font-weight: 700; color: var(--text); }
+  .stat-card .value .unit { font-size: 11px; font-weight: 400; color: var(--text2); margin-left: 2px; }
+
+  /* Chart */
+  .chart-wrap {
+    flex: 1; margin: 0 16px 12px; position: relative;
+    background: var(--surface); border-radius: 14px;
+    border: 1px solid var(--border);
+    overflow: hidden; min-height: 200px;
+  }
+  .chart-wrap canvas {
+    display: block; width: 100%; height: 100%;
+  }
+  .chart-empty {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    text-align: center; color: var(--text2); pointer-events: none;
+  }
+  .chart-empty .icon { font-size: 40px; margin-bottom: 8px; opacity: 0.6; }
+  .chart-empty .msg { font-size: 13px; }
+
+  /* Controls */
+  .controls {
+    display: flex; gap: 10px; padding: 0 16px 16px;
+  }
+  .btn {
+    flex: 1; padding: 14px 0; border-radius: 12px;
+    font-size: 15px; font-weight: 600; border: none;
+    cursor: pointer; transition: all 0.2s;
+    -webkit-appearance: none;
+  }
+  .btn:active { transform: scale(0.97); opacity: 0.85; }
+  .btn-primary {
+    background: var(--accent); color: #000;
+    font-size: 16px;
+  }
+  .btn-primary.pause { background: var(--yellow); color: #000; }
+  .btn-secondary {
+    background: var(--surface2); color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost {
+    flex: 0 0 auto; padding: 14px 16px;
+    background: transparent; color: var(--text2);
+    border: 1px solid var(--border);
+    font-size: 13px;
+  }
+
+  /* Axis Toggle */
+  .axis-toggles {
+    display: flex; gap: 6px; padding: 0 20px 8px; flex-wrap: wrap;
+  }
+  .axis-chip {
+    font-size: 11px; font-weight: 600;
+    padding: 4px 10px; border-radius: 16px;
+    border: 1px solid var(--border); color: var(--text2);
+    background: transparent; cursor: pointer;
+    transition: all 0.2s; -webkit-appearance: none;
+  }
+  .axis-chip.on { border-color: transparent; }
+  .axis-chip[data-axis="mag"].on { background: rgba(255,255,255,0.15); color: #fff; }
+  .axis-chip[data-axis="x"].on { background: rgba(57,192,237,0.2); color: #39c0ed; }
+  .axis-chip[data-axis="y"].on { background: rgba(0,200,83,0.2); color: #00c853; }
+  .axis-chip[data-axis="z"].on { background: rgba(255,145,0,0.2); color: #ff9100; }
+
+  /* iOS Permission Dialog */
+  .permission-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,0.85);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .permission-overlay.hidden { display: none; }
+  .permission-card {
+    background: var(--surface); border-radius: 16px;
+    padding: 28px 24px; margin: 20px; max-width: 340px;
+    text-align: center; border: 1px solid var(--border);
+  }
+  .permission-card h3 { font-size: 18px; margin-bottom: 8px; }
+  .permission-card p { font-size: 13px; color: var(--text2); line-height: 1.6; margin-bottom: 20px; }
+  .permission-card .btn { width: 100%; }
+
+  /* Info footer */
+  .info-bar {
+    padding: 0 20px 18px; font-size: 10px; color: var(--text2);
+    text-align: center; opacity: 0.6;
+  }
+
+  @media (max-height: 700px) {
+    .score-section { padding: 2px 20px 8px; }
+    .score-ring { width: 56px; height: 56px; }
+    .score-value { font-size: 22px; }
+    .stats-row { padding: 0 20px 6px; }
+    .stat-card { padding: 8px 10px; }
+    .stat-card .value { font-size: 17px; }
+    .controls { padding: 0 14px 10px; }
+    .btn { padding: 12px 0; font-size: 14px; }
+    .chart-wrap { margin: 0 12px 8px; border-radius: 10px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- iOS Permission Overlay -->
+<div class="permission-overlay hidden" id="permOverlay">
+  <div class="permission-card">
+    <h3>📱 需要传感器权限</h3>
+    <p>为监测车辆加速度变化，需要访问您手机的加速度传感器数据。请点击下方按钮授权。</p>
+    <button class="btn btn-primary" id="permBtn">授权传感器访问</button>
+  </div>
+</div>
+
+<header>
+  <h1>🚗 驾驶体验监测</h1>
+  <div class="status-badge" id="statusBadge">
+    <span class="status-dot"></span>
+    <span id="statusText">等待启动</span>
+  </div>
+</header>
+
+<!-- Comfort Score -->
+<div class="score-section">
+  <div class="score-ring" id="scoreRing">
+    <svg width="72" height="72" viewBox="0 0 72 72">
+      <circle cx="36" cy="36" r="30" fill="none" stroke="#2a3545" stroke-width="6"/>
+      <circle id="scoreArc" cx="36" cy="36" r="30" fill="none" stroke="#39c0ed"
+              stroke-width="6" stroke-linecap="round"
+              stroke-dasharray="0 188.5" stroke-dashoffset="0"/>
+    </svg>
+    <div class="score-value" id="scoreValue">--</div>
+    <div class="score-label">舒适度</div>
+  </div>
+  <div class="score-info">
+    <div class="rating" id="ratingText">等待数据...</div>
+    <div class="detail" id="ratingDetail">启动监测后开始评估驾驶体验</div>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="stats-row">
+  <div class="stat-card">
+    <div class="label">当前加速度</div>
+    <div class="value" id="statCurrent">--<span class="unit">g</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="label">最大加速度</div>
+    <div class="value" id="statMax">--<span class="unit">g</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="label">颠簸次数</div>
+    <div class="value" id="statJerks">--<span class="unit">次</span></div>
+  </div>
+</div>
+
+<!-- Axis Toggles -->
+<div class="axis-toggles" id="axisToggles">
+  <button class="axis-chip on" data-axis="mag" onclick="toggleAxis('mag')">合加速度</button>
+  <button class="axis-chip on" data-axis="x" onclick="toggleAxis('x')">X轴 <span id="axisLabelX">--</span></button>
+  <button class="axis-chip on" data-axis="y" onclick="toggleAxis('y')">Y轴 <span id="axisLabelY">--</span></button>
+  <button class="axis-chip on" data-axis="z" onclick="toggleAxis('z')">Z轴 <span id="axisLabelZ">--</span></button>
+</div>
+
+<!-- Chart -->
+<div class="chart-wrap" id="chartWrap">
+  <canvas id="chartCanvas"></canvas>
+  <div class="chart-empty" id="chartEmpty">
+    <div class="icon">📊</div>
+    <div class="msg">点击「开始监测」以绘制<br>实时加速度变化曲线</div>
+  </div>
+</div>
+
+<!-- Controls -->
+<div class="controls">
+  <button class="btn btn-primary" id="btnStart" onclick="toggleMonitoring()">开始监测</button>
+  <button class="btn btn-secondary" id="btnReset" onclick="resetData()">重置</button>
+  <button class="btn btn-ghost" id="btnExport" onclick="exportCSV()" disabled>📥</button>
+</div>
+<div class="info-bar">手机固定在车内支架后启动监测 | 屏幕自动常亮 | Android 需 HTTPS 访问</div>
+
+<script>
+// ── State ──────────────────────────────────────────────
+const MAX_POINTS = 600; // 30s @ 20Hz
+const SAMPLE_INTERVAL = 50; // ms between samples (20Hz)
+const CHART_WINDOW_SEC = 30; // visible time window
+
+let dataBuffer = [];
+let isMonitoring = false;
+let lastSampleTime = 0;
+let animFrameId = null;
+let wakeLock = null;
+let visibleAxes = { mag: true, x: true, y: true, z: true };
+
+// Stats
+let statCurrent = 0;
+let statMax = 0;
+let statJerks = 0;
+let comfortScore = 0;
+let lastAccelMag = 0;
+let rawEventCount = 0;      // total devicemotion events received
+let noDataTimeout = null;
+
+// Chart canvas
+const canvas = document.getElementById('chartCanvas');
+const ctx = canvas.getContext('2d');
+let canvasW, canvasH;
+
+// ── DOM refs ───────────────────────────────────────────
+const $statusBadge = document.getElementById('statusBadge');
+const $statusText = document.getElementById('statusText');
+const $btnStart = document.getElementById('btnStart');
+const $btnExport = document.getElementById('btnExport');
+const $chartEmpty = document.getElementById('chartEmpty');
+const $permOverlay = document.getElementById('permOverlay');
+
+// ── iOS Permission ─────────────────────────────────────
+async function checkPermission() {
+  if (typeof DeviceMotionEvent !== 'undefined' &&
+      typeof DeviceMotionEvent.requestPermission === 'function') {
+    // iOS 13+ – need explicit permission
+    $permOverlay.classList.remove('hidden');
+    return false;
+  }
+  return true; // Android or older iOS, no explicit permission needed
+}
+
+document.getElementById('permBtn').addEventListener('click', async () => {
+  try {
+    const resp = await DeviceMotionEvent.requestPermission();
+    if (resp === 'granted') {
+      $permOverlay.classList.add('hidden');
+      startMonitoring();
+    } else {
+      alert('需要传感器权限才能监测加速度数据，请在系统设置中授权。');
+    }
+  } catch (e) {
+    alert('获取权限失败：' + e.message);
+  }
+});
+
+// ── Wake Lock ──────────────────────────────────────────
+async function acquireWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => {
+        if (isMonitoring) acquireWakeLock(); // re-acquire
+      });
+    }
+  } catch (e) {
+    // Wake Lock not supported or denied
+  }
+}
+
+async function releaseWakeLock() {
+  if (wakeLock) {
+    try { await wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+}
+
+// ── Orientation Detection ──────────────────────────────
+// Uses accelerationIncludingGravity samples to detect phone orientation,
+// so we can correctly label X/Y/Z axes as lateral/longitudinal/vertical.
+let orientationSamples = [];
+const ORIENT_SAMPLE_COUNT = 30;
+let orientationDetected = false;
+
+function detectOrientation() {
+  // Find which axis carries ~1g of gravity
+  if (orientationSamples.length === 0) return;
+  const avg = { x: 0, y: 0, z: 0 };
+  orientationSamples.forEach(s => { avg.x += s.x; avg.y += s.y; avg.z += s.z; });
+  avg.x /= orientationSamples.length;
+  avg.y /= orientationSamples.length;
+  avg.z /= orientationSamples.length;
+
+  const absX = Math.abs(avg.x);
+  const absY = Math.abs(avg.y);
+  const absZ = Math.abs(avg.z);
+  const maxAxis = absX > absY ? (absX > absZ ? 'x' : 'z') : (absY > absZ ? 'y' : 'z');
+
+  let labelX, labelY, labelZ;
+  if (maxAxis === 'y') {
+    // Phone upright portrait: Y axis is vertical (gravity), X=lateral, Z=longitudinal
+    labelX = '左右'; labelY = '上下'; labelZ = '前后';
+  } else if (maxAxis === 'z') {
+    // Phone flat / tilted: Z axis is mostly vertical, X/Y horizontal
+    labelX = '横向'; labelY = '纵向'; labelZ = '垂直';
+  } else {
+    // Phone landscape: X axis is vertical
+    labelX = '垂直'; labelY = '横向'; labelZ = '前后';
+  }
+
+  document.getElementById('axisLabelX').textContent = labelX;
+  document.getElementById('axisLabelY').textContent = labelY;
+  document.getElementById('axisLabelZ').textContent = labelZ;
+  orientationDetected = true;
+  orientationSamples = [];
+}
+
+function collectOrientationSample(event) {
+  if (orientationDetected) return;
+  const acc = event.accelerationIncludingGravity;
+  if (!acc || acc.x === null) return;
+  orientationSamples.push({ x: acc.x, y: acc.y, z: acc.z });
+  if (orientationSamples.length >= ORIENT_SAMPLE_COUNT) {
+    detectOrientation();
+  }
+}
+
+// ── DeviceMotion Handler ───────────────────────────────
+function handleMotion(event) {
+  rawEventCount++;
+
+  if (!isMonitoring) return;
+
+  const now = performance.now();
+  if (now - lastSampleTime < SAMPLE_INTERVAL) return;
+  lastSampleTime = now;
+
+  // Get acceleration without gravity; fallback to includingGravity
+  let acc = event.acceleration;
+  if (!acc || (acc.x === null && acc.y === null && acc.z === null)) {
+    acc = event.accelerationIncludingGravity;
+  }
+  if (!acc || (acc.x === null && acc.y === null && acc.z === null)) return;
+
+  // Collect orientation samples from the including-gravity readings
+  collectOrientationSample(event);
+
+  const x = acc.x || 0;
+  const y = acc.y || 0;
+  const z = acc.z || 0;
+
+  // Magnitude in m/s², then convert to g
+  const mag = Math.sqrt(x * x + y * y + z * z) / 9.80665;
+
+  // Track jerks (sudden changes > 0.15g between samples)
+  if (lastAccelMag > 0 && Math.abs(mag - lastAccelMag) > 0.15) {
+    statJerks++;
+    document.getElementById('statJerks').innerHTML = statJerks + '<span class="unit">次</span>';
+  }
+  lastAccelMag = mag;
+
+  // Update stats
+  statCurrent = mag;
+  if (mag > statMax) statMax = mag;
+
+  // Add to buffer
+  dataBuffer.push({
+    t: now,
+    x: x / 9.80665,
+    y: y / 9.80665,
+    z: z / 9.80665,
+    m: mag
+  });
+
+  // Clear no-data warning on first valid data
+  if (noDataTimeout) { clearTimeout(noDataTimeout); noDataTimeout = null; }
+  if ($chartEmpty.style.display === '') $chartEmpty.style.display = 'none';
+
+  // Trim buffer
+  while (dataBuffer.length > MAX_POINTS) dataBuffer.shift();
+
+  // Compute comfort score
+  computeComfortScore();
+
+  // Update UI stats
+  updateStatsUI();
+}
+
+// ── Comfort Score ──────────────────────────────────────
+function computeComfortScore() {
+  if (dataBuffer.length < 10) { comfortScore = 0; return; }
+
+  // Recent window (last 5 seconds)
+  const now = performance.now();
+  const recent = dataBuffer.filter(d => now - d.t < 5000);
+
+  if (recent.length < 5) { comfortScore = 0; return; }
+
+  // 1. Peak penalty: max magnitude in recent window
+  const peakMag = Math.max(...recent.map(d => d.m));
+  // 0-0.1g: no penalty, 0.1-0.5g: linear penalty up to 50
+  const peakPenalty = Math.max(0, Math.min(50, (peakMag - 0.1) * 125));
+
+  // 2. Jerk penalty: standard deviation of magnitude
+  const meanMag = recent.reduce((s, d) => s + d.m, 0) / recent.length;
+  const variance = recent.reduce((s, d) => s + (d.m - meanMag) ** 2, 0) / recent.length;
+  const stdDev = Math.sqrt(variance);
+  // Higher std dev = more jerky
+  const jerkPenalty = Math.max(0, Math.min(50, stdDev * 250));
+
+  // 3. Final score
+  comfortScore = Math.round(Math.max(0, 100 - peakPenalty - jerkPenalty));
+}
+
+function getScoreColor(score) {
+  if (score >= 85) return { color: '#00c853', label: '非常平顺', detail: '驾驶体验极佳，车辆控制平稳' };
+  if (score >= 70) return { color: '#64dd17', label: '良好',        detail: '驾驶体验不错，偶有小幅波动' };
+  if (score >= 50) return { color: '#ffc107', label: '一般',        detail: '存在一定颠簸或急加速/减速' };
+  if (score >= 30) return { color: '#ff9100', label: '较差',        detail: '频繁急刹急加速或路面不平' };
+  return { color: '#ff3d3d', label: '很差', detail: '驾驶体验差，建议检查驾驶习惯或路况' };
+}
+
+function updateStatsUI() {
+  document.getElementById('statCurrent').innerHTML = statCurrent.toFixed(3) + '<span class="unit">g</span>';
+  document.getElementById('statMax').innerHTML = statMax.toFixed(3) + '<span class="unit">g</span>';
+
+  const sc = getScoreColor(comfortScore);
+  document.getElementById('scoreValue').textContent = dataBuffer.length > 0 ? comfortScore : '--';
+  document.getElementById('scoreValue').style.color = sc.color;
+  document.getElementById('ratingText').textContent = dataBuffer.length > 0 ? sc.label : '等待数据...';
+  document.getElementById('ratingText').style.color = sc.color;
+  document.getElementById('ratingDetail').textContent = dataBuffer.length > 0 ? sc.detail : '启动监测后开始评估驾驶体验';
+
+  // Update ring
+  const arc = document.getElementById('scoreArc');
+  const circumference = 2 * Math.PI * 30; // ~188.5
+  const dashLen = (comfortScore / 100) * circumference;
+  arc.setAttribute('stroke-dasharray', `${dashLen} ${circumference - dashLen}`);
+  arc.setAttribute('stroke', sc.color);
+}
+
+// ── Chart Drawing ──────────────────────────────────────
+function resizeCanvas() {
+  const wrap = document.getElementById('chartWrap');
+  const rect = wrap.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvasW = rect.width;
+  canvasH = rect.height;
+  canvas.width = canvasW * dpr;
+  canvas.height = canvasH * dpr;
+  canvas.style.width = canvasW + 'px';
+  canvas.style.height = canvasH + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function drawChart() {
+  resizeCanvas();
+  ctx.clearRect(0, 0, canvasW, canvasH);
+
+  const pad = { top: 16, right: 40, bottom: 28, left: 40 };
+  const plotW = canvasW - pad.left - pad.right;
+  const plotH = canvasH - pad.top - pad.bottom;
+
+  // Y range: 0 to 0.6g (auto-expand if needed)
+  let yMax = 0.6;
+  if (dataBuffer.length > 0) {
+    const dataMax = Math.max(...dataBuffer.map(d => Math.max(d.m, d.x, d.y, d.z)));
+    yMax = Math.max(0.6, Math.ceil(dataMax * 10) / 10);
+  }
+
+  // Comfort zones with gradient transitions
+  const zoneDefs = [
+    { g: 0.10, color: 'rgba(0,200,83,0.07)',   label: '舒适' },
+    { g: 0.20, color: 'rgba(255,193,7,0.07)',   label: '一般' },
+  ];
+
+  zoneDefs.forEach(zone => {
+    const yTop = pad.top + plotH * (1 - zone.g / yMax);
+    const yBot = pad.top + plotH;
+    if (yTop < yBot) {
+      const grad = ctx.createLinearGradient(0, yTop, 0, yBot);
+      grad.addColorStop(0, zone.color);
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.fillRect(pad.left, Math.max(pad.top, yTop), plotW, Math.min(plotH, yBot - Math.max(pad.top, yTop)));
+    }
+  });
+
+  // Reference lines at comfort thresholds
+  [0.10, 0.20, 0.30].forEach(thresh => {
+    if (thresh < yMax) {
+      const ry = pad.top + plotH * (1 - thresh / yMax);
+      ctx.strokeStyle = thresh === 0.10 ? 'rgba(0,200,83,0.25)' :
+                        thresh === 0.20 ? 'rgba(255,193,7,0.25)' :
+                        'rgba(255,145,0,0.25)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 8]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, ry);
+      ctx.lineTo(pad.left + plotW, ry);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Threshold labels
+      ctx.fillStyle = thresh === 0.10 ? 'rgba(0,200,83,0.6)' :
+                      thresh === 0.20 ? 'rgba(255,193,7,0.6)' :
+                      'rgba(255,145,0,0.6)';
+      ctx.font = '9px -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(thresh.toFixed(2) + 'g', pad.left + plotW - 2, ry - 3);
+    }
+  });
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 0.5;
+  const gridSteps = yMax <= 0.3 ? 0.05 : yMax <= 0.6 ? 0.1 : 0.2;
+  for (let g = gridSteps; g < yMax; g += gridSteps) {
+    const gy = pad.top + plotH * (1 - g / yMax);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, gy);
+    ctx.lineTo(pad.left + plotW, gy);
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.font = '10px -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(g.toFixed(2) + 'g', pad.left - 6, gy + 4);
+  }
+
+  // Vertical grid (time)
+  for (let s = 5; s < CHART_WINDOW_SEC; s += 5) {
+    const vx = pad.left + plotW * (1 - s / CHART_WINDOW_SEC);
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(vx, pad.top);
+    ctx.lineTo(vx, pad.top + plotH);
+    ctx.stroke();
+  }
+
+  // X-axis time labels
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.font = '9px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  const now = performance.now();
+  for (let s = 0; s <= CHART_WINDOW_SEC; s += 5) {
+    const tx = pad.left + plotW * (1 - s / CHART_WINDOW_SEC);
+    ctx.fillText('-' + s + 's', tx, canvasH - 4);
+  }
+
+  // Axis line (x-axis baseline)
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, pad.top + plotH);
+  ctx.lineTo(pad.left + plotW, pad.top + plotH);
+  ctx.stroke();
+
+  // "Now" line on right
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 4]);
+  ctx.beginPath();
+  ctx.moveTo(pad.left + plotW - 0.5, pad.top);
+  ctx.lineTo(pad.left + plotW - 0.5, pad.top + plotH);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // No data? Done.
+  if (dataBuffer.length < 2) return;
+
+  // Clip region
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.left, pad.top, plotW, plotH);
+  ctx.clip();
+
+  // Draw each visible axis
+  const axes = [
+    { key: 'mag', color: 'rgba(255,255,255,0.9)', width: 2.5 },
+    { key: 'x', color: '#39c0ed', width: 1.2 },
+    { key: 'y', color: '#00c853', width: 1.2 },
+    { key: 'z', color: '#ff9100', width: 1.2 },
+  ];
+
+  axes.forEach(axis => {
+    if (!visibleAxes[axis.key]) return;
+
+    ctx.strokeStyle = axis.color;
+    ctx.lineWidth = axis.width;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+
+    let firstPoint = true;
+    for (let i = 0; i < dataBuffer.length; i++) {
+      const d = dataBuffer[i];
+      const age = (now - d.t) / 1000; // seconds ago
+      if (age > CHART_WINDOW_SEC) continue;
+
+      const x = pad.left + plotW * (1 - age / CHART_WINDOW_SEC);
+      const val = axis.key === 'mag' ? d.m : d[axis.key];
+      const y = pad.top + plotH * (1 - Math.min(val / yMax, 1));
+
+      if (firstPoint) { ctx.moveTo(x, y); firstPoint = false; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+
+  // Current value indicator on right edge
+  if (dataBuffer.length > 0) {
+    const last = dataBuffer[dataBuffer.length - 1];
+    const lastAge = (now - last.t) / 1000;
+    if (lastAge < 1) {
+      const ix = pad.left + plotW * (1 - lastAge / CHART_WINDOW_SEC);
+      if (ix > pad.left && ix < pad.left + plotW && visibleAxes.mag) {
+        const iy = pad.top + plotH * (1 - Math.min(last.m / yMax, 1));
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(ix, iy, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.15)';
+        ctx.beginPath();
+        ctx.arc(ix, iy, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.restore();
+
+  // Y-axis title
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.font = '9px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.save();
+  ctx.translate(12, pad.top + plotH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('加速度 (g)', 0, 0);
+  ctx.restore();
+}
+
+function renderLoop() {
+  if (isMonitoring || dataBuffer.length > 0) {
+    drawChart();
+    if (dataBuffer.length > 0) $chartEmpty.style.display = 'none';
+  }
+  animFrameId = requestAnimationFrame(renderLoop);
+}
+
+// ── Controls ───────────────────────────────────────────
+async function toggleMonitoring() {
+  if (isMonitoring) {
+    pauseMonitoring();
+  } else {
+    const hasPerm = await checkPermission();
+    if (hasPerm) startMonitoring();
+  }
+}
+
+function startMonitoring() {
+  isMonitoring = true;
+  rawEventCount = 0;
+  $btnStart.textContent = '暂停监测';
+  $btnStart.classList.add('pause');
+  $statusBadge.classList.add('active');
+  $statusText.textContent = '监测中';
+  $btnExport.disabled = true;
+  acquireWakeLock();
+  window.addEventListener('devicemotion', handleMotion);
+
+  // Show waiting hint in chart area
+  $chartEmpty.innerHTML = '<div class="icon">⏳</div><div class="msg">等待传感器数据...</div>';
+  $chartEmpty.style.display = '';
+
+  // Timeout: if no data in 6 seconds, show diagnostic
+  noDataTimeout = setTimeout(() => {
+    if (dataBuffer.length === 0) {
+      const isSecure = window.isSecureContext;
+      const isLocalFile = location.protocol === 'file:';
+      let hint = '';
+      if (rawEventCount === 0) {
+        // No events at all — API not firing
+        if (!isSecure && !isLocalFile) {
+          hint = '<br><br>⚠️ Android Chrome 要求 HTTPS 才能访问传感器<br>当前为 HTTP 连接，传感器被浏览器禁用<br><br>解决方法：通过局域网 HTTPS 或文件方式打开';
+        } else if (isLocalFile) {
+          hint = '<br><br>⚠️ 文件协议可能受限<br>解决方法：用电脑开 HTTP 服务器，手机同 WiFi 访问';
+        } else {
+          hint = '<br><br>请确认：<br>1. 系统设置中传感器权限是否开启<br>2. 摇晃手机测试传感器是否正常';
+        }
+      } else {
+        // Events firing but values null
+        hint = `<br><br>收到 ${rawEventCount} 次事件，但加速度值为空<br>此设备/浏览器可能不返回原始加速度数据`;
+      }
+      $chartEmpty.innerHTML = `<div class="icon">⚠️</div><div class="msg">未收到有效数据${hint}</div>`;
+      $chartEmpty.style.display = '';
+    }
+  }, 6000);
+
+  if (!animFrameId) renderLoop();
+}
+
+function pauseMonitoring() {
+  isMonitoring = false;
+  $btnStart.textContent = '继续监测';
+  $btnStart.classList.remove('pause');
+  $statusBadge.classList.remove('active');
+  $statusText.textContent = '已暂停';
+  $btnExport.disabled = dataBuffer.length === 0;
+  if (noDataTimeout) { clearTimeout(noDataTimeout); noDataTimeout = null; }
+  releaseWakeLock();
+  window.removeEventListener('devicemotion', handleMotion);
+}
+
+function resetData() {
+  dataBuffer = [];
+  statCurrent = 0;
+  statMax = 0;
+  statJerks = 0;
+  comfortScore = 0;
+  lastAccelMag = 0;
+  lastSampleTime = 0;
+  rawEventCount = 0;
+  orientationSamples = [];
+  orientationDetected = false;
+  if (noDataTimeout) { clearTimeout(noDataTimeout); noDataTimeout = null; }
+  document.getElementById('axisLabelX').textContent = '--';
+  document.getElementById('axisLabelY').textContent = '--';
+  document.getElementById('axisLabelZ').textContent = '--';
+
+  document.getElementById('statCurrent').innerHTML = '--<span class="unit">g</span>';
+  document.getElementById('statMax').innerHTML = '--<span class="unit">g</span>';
+  document.getElementById('statJerks').innerHTML = '--<span class="unit">次</span>';
+  document.getElementById('scoreValue').textContent = '--';
+  document.getElementById('scoreValue').style.color = 'var(--text)';
+  document.getElementById('ratingText').textContent = '等待数据...';
+  document.getElementById('ratingText').style.color = 'var(--text)';
+  document.getElementById('ratingDetail').textContent = '启动监测后开始评估驾驶体验';
+  document.getElementById('scoreArc').setAttribute('stroke-dasharray', '0 188.5');
+  document.getElementById('scoreArc').setAttribute('stroke', '#39c0ed');
+  $chartEmpty.innerHTML = '<div class="icon">📊</div><div class="msg">点击「开始监测」以绘制<br>实时加速度变化曲线</div>';
+  $chartEmpty.style.display = '';
+  $btnExport.disabled = true;
+  drawChart();
+}
+
+function toggleAxis(axis) {
+  visibleAxes[axis] = !visibleAxes[axis];
+  const chip = document.querySelector(`.axis-chip[data-axis="${axis}"]`);
+  if (visibleAxes[axis]) chip.classList.add('on');
+  else chip.classList.remove('on');
+}
+
+function exportCSV() {
+  if (dataBuffer.length === 0) return;
+  let csv = 'time,accel_mag_g,accel_x_g,accel_y_g,accel_z_g\n';
+  const t0 = dataBuffer[0].t;
+  dataBuffer.forEach(d => {
+    csv += `${((d.t - t0) / 1000).toFixed(3)},${d.m.toFixed(4)},${d.x.toFixed(4)},${d.y.toFixed(4)},${d.z.toFixed(4)}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `vehicle_accel_${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ── Init ───────────────────────────────────────────────
+function init() {
+  // Check if DeviceMotion is available
+  if (typeof DeviceMotionEvent === 'undefined') {
+    $chartEmpty.innerHTML = '<div class="icon">⚠️</div><div class="msg">您的设备或浏览器不支持加速度传感器<br>请使用手机端 Safari 或 Chrome 打开</div>';
+    $btnStart.disabled = true;
+    $btnStart.textContent = '设备不支持';
+    $btnStart.style.opacity = '0.4';
+    return;
+  }
+
+  resizeCanvas();
+  drawChart();
+  renderLoop();
+
+  window.addEventListener('resize', () => {
+    resizeCanvas();
+    drawChart();
+  });
+
+  // Handle page visibility
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && isMonitoring) acquireWakeLock();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+
+</body>
+</html>
